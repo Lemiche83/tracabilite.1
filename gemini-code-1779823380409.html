@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Traçabilité Codes-Barres</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f4f6f9;
+            color: #333;
+        }
+        max-container {
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        h1 {
+            text-align: center;
+            color: #2c3e50;
+        }
+        #reader {
+            width: 100%;
+            max-width: 500px;
+            margin: 20px auto;
+            border: 2px solid #3498db;
+            border-radius: 8px;
+            overflow: hidden;
+            background-color: #fff;
+        }
+        .actions {
+            text-align: center;
+            margin: 20px 0;
+        }
+        button {
+            padding: 12px 24px;
+            font-size: 16px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background 0.2s;
+        }
+        .btn-export {
+            background-color: #27ae60;
+            color: white;
+        }
+        .btn-export:hover {
+            background-color: #219653;
+        }
+        .btn-clear {
+            background-color: #e74c3c;
+            color: white;
+            margin-left: 10px;
+        }
+        .btn-clear:hover {
+            background-color: #c0392b;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+            background: white;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            border-radius: 5px;
+            overflow: hidden;
+        }
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background-color: #34495e;
+            color: white;
+        }
+        tr:hover {
+            background-color: #f1f2f6;
+        }
+        .status {
+            text-align: center;
+            font-weight: bold;
+            color: #2980b9;
+        }
+    </style>
+</head>
+<body>
+
+<div class="max-container">
+    <h1>Scanner de Traçabilité</h1>
+    
+    <div id="reader"></div>
+    <div id="scanned-status" class="status">Prêt à scanner</div>
+
+    <div class="actions">
+        <button class="btn-export" onclick="exportToCSV()">Exporter en CSV (Excel)</button>
+        <button class="btn-clear" onclick="clearLogs()">Vider la liste</button>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Date & Heure</th>
+                <th>Code-Barres</th>
+            </tr>
+        </thead>
+        <tbody id="log-table-body">
+            </tbody>
+    </table>
+</div>
+
+<script>
+    let scannedItems = [];
+
+    // Initialisation du scanner
+    function onScanSuccess(decodedText, decodedResult) {
+        // Obtenir la date et l'heure actuelles
+        const now = new Date();
+        const dateTimeStr = now.toLocaleDateString('fr-FR') + ' ' + now.toLocaleTimeString('fr-FR');
+
+        // Éviter les doublons instantanés (scan multiple par erreur)
+        if (scannedItems.length > 0 && scannedItems[0].code === decodedText) {
+            const timeDiff = now - scannedItems[0].rawTime;
+            if (timeDiff < 2000) return; // Ignore si scanné il y a moins de 2 secondes
+        }
+
+        // Ajouter l'article au début du tableau de données
+        scannedItems.unshift({
+            date: dateTimeStr,
+            code: decodedText,
+            rawTime: now
+        });
+
+        // Mettre à jour l'affichage de l'interface
+        updateTable();
+        
+        // Signal sonore ou visuel rapide
+        document.getElementById('scanned-status').innerText = `Dernier scan : ${decodedText}`;
+        document.getElementById('scanned-status').style.color = '#27ae60';
+        setTimeout(() => {
+            document.getElementById('scanned-status').style.color = '#2980b9';
+        }, 1000);
+    }
+
+    function onScanFailure(error) {
+        // On ignore les erreurs de recherche continue pour ne pas surcharger la console
+    }
+
+    // Configurer le scanner (caméra arrière par défaut, 10 scans par seconde)
+    let html5QrcodeScanner = new Html5QrcodeScanner(
+        "reader", { fps: 10, qrbox: {width: 250, height: 150} }, false);
+    html5QrcodeScanner.render(onScanSuccess, onScanFailure);
+
+    // Mettre à jour le tableau HTML
+    function updateTable() {
+        const tbody = document.getElementById('log-table-body');
+        tbody.innerHTML = ''; // Réinitialise le tableau
+
+        scannedItems.forEach(item => {
+            const row = document.createElement('tr');
+            row.innerHTML = `<td>${item.date}</td><td><strong>${item.code}</strong></td>`;
+            tbody.appendChild(row);
+        });
+    }
+
+    // Exporter les données au format CSV
+    function exportToCSV() {
+        if (scannedItems.length === 0) {
+            alert("Aucune donnée à exporter.");
+            return;
+        }
+
+        // En-tête du fichier avec le formatage UTF-8 (BOM) pour qu'Excel lise correctement les accents
+        let csvContent = "\uFEFF"; 
+        csvContent += "Date & Heure;Code-Barres\r\n";
+
+        // Construction des lignes
+        scannedItems.forEach(item => {
+            csvContent += `"${item.date}";"${item.code}"\r\n`;
+        });
+
+        // Création du lien de téléchargement
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        
+        const now = new Date();
+        const filename = `tracabilite_${now.getFullYear()}${(now.getMonth()+1).toString().padStart(2,'0')}${now.getDate().toString().padStart(2,'0')}.csv`;
+        
+        link.setAttribute("href", url);
+        link.setAttribute("download", filename);
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+
+    // Vider l'historique
+    function clearLogs() {
+        if (confirm("Voulez-vous vraiment vider la liste actuelle ?")) {
+            scannedItems = [];
+            updateTable();
+            document.getElementById('scanned-status').innerText = "Prêt à scanner";
+        }
+    }
+</script>
+
+</body>
+</html>
